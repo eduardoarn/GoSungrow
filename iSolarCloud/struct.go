@@ -326,9 +326,10 @@ func (sg *SunGrow) Login(auth login.SunGrowAuth) error {
 		for range Only.Twice {
 			sg.Error = nil	// Needed for looping twice.
 			sg.Error = sg.login()
-			if sg.Error == nil {
-				// - DO NOT BREAK
-				// We want to test a simple request first.
+			// An expired token is retried below. Any other failure is final, and must
+			// not be replaced by the error of the follow-up request.
+			if sg.Error != nil && !strings.Contains(sg.Error.Error(), "er_token_login_invalid") {
+				break
 			}
 
 			_ = sg.GetByStruct(getUserList.EndPointName, nil, DefaultCacheTimeout)
@@ -345,7 +346,7 @@ func (sg *SunGrow) Login(auth login.SunGrowAuth) error {
 			// fmt.Printf("DEBUG: AppService.getUserList - error - %s\n", sg.Error)
 		}
 
-		if sg.NeedLogin {
+		if sg.NeedLogin && sg.Error == nil {
 			sg.Error = errors.New("cannot login")
 			break
 		}

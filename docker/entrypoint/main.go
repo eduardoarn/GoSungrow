@@ -1,5 +1,6 @@
 // Container entrypoint. Replaces the Home Assistant add-on run.sh: it reads
-// /data/options.json, exports the GOSUNGROW_* variables and starts the MQTT sync.
+// /data/options.json, exports the GOSUNGROW_* variables, starts the MQTT sync and
+// restarts it, with increasing delays, when it fails.
 package main
 
 import (
@@ -11,6 +12,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strings"
 	"syscall"
 	"time"
@@ -19,6 +21,13 @@ import (
 const (
 	binary      = "/usr/local/bin/GoSungrow"
 	optionsFile = "/data/options.json"
+
+	// Every retry logs in again, and too many logins get the account or the
+	// public IP address blocked.
+	firstDelay = time.Minute
+	maxDelay   = time.Hour
+	// A sync that lasted this long was working, so the delay starts over.
+	healthyAfter = 15 * time.Minute
 )
 
 var variables = map[string]string{
@@ -86,17 +95,60 @@ func loadOptions(path string) error {
 
 func fail(step string, err error) {
 	log.Printf("ERROR: %s failed: %v", step, err)
-	// Avoid hammering the API, (and locking the account), on restart loops.
+	// Don't spin on restart loops.
 	time.Sleep(30 * time.Second)
 	os.Exit(1)
 }
 
-func run(output io.Writer, args ...string) {
+// nextDelay returns how long to wait before retrying, given the previous delay
+// and how long the last attempt ran.
+func nextDelay(previous, ran time.Duration) time.Duration {
+	if previous == 0 || ran >= healthyAfter {
+		return firstDelay
+	}
+	if previous*2 > maxDelay {
+		return maxDelay
+	}
+	return previous * 2
+}
+
+// run executes GoSungrow and waits for it. A stop signal is forwarded to it and
+// ends the entrypoint.
+func run(stop <-chan os.Signal, output io.Writer, args ...string) error {
 	cmd := exec.Command(binary, args...)
 	cmd.Stdout, cmd.Stderr = output, os.Stderr
-	if err := cmd.Run(); err != nil {
-		fail(strings.Join(args, " "), err)
+	if err := cmd.Start(); err != nil {
+		return err
 	}
+
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+
+	select {
+	case err := <-done:
+		return err
+	case s := <-stop:
+		_ = cmd.Process.Signal(s)
+		<-done
+		os.Exit(0)
+		return nil
+	}
+}
+
+// sync logs in and runs the MQTT sync, which only returns on failure.
+func sync(stop <-chan os.Signal) (time.Duration, error) {
+	log.Printf("Login to iSolarCloud using gateway %s ...", os.Getenv("GOSUNGROW_HOST"))
+	if err := run(stop, os.Stdout, "api", "login"); err != nil {
+		return 0, fmt.Errorf("api login: %w", err)
+	}
+
+	log.Print("Syncing data ...")
+	started := time.Now()
+	err := run(stop, os.Stdout, "mqtt", "run")
+	if err == nil {
+		err = errors.New("stopped unexpectedly")
+	}
+	return time.Since(started), fmt.Errorf("mqtt run: %w", err)
 }
 
 func main() {
@@ -108,18 +160,30 @@ func main() {
 	}
 
 	// Any arguments are passed straight to GoSungrow, for troubleshooting.
-	args := os.Args[1:]
-	if len(args) == 0 {
-		log.Print("Writing GoSungrow config ...")
-		// "config write" prints every setting, including the passwords.
-		run(io.Discard, "config", "write")
-		log.Printf("Login to iSolarCloud using gateway %s ...", os.Getenv("GOSUNGROW_HOST"))
-		run(os.Stdout, "api", "login")
-		log.Print("Syncing data ...")
-		args = []string{"mqtt", "run"}
+	if args := os.Args[1:]; len(args) > 0 {
+		err := syscall.Exec(binary, append([]string{binary}, args...), os.Environ())
+		fail(strings.Join(args, " "), err)
 	}
 
-	// Replace this process, so that GoSungrow receives the stop signals.
-	err := syscall.Exec(binary, append([]string{binary}, args...), os.Environ())
-	fail(strings.Join(args, " "), err)
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
+
+	log.Print("Writing GoSungrow config ...")
+	// "config write" prints every setting, including the passwords.
+	if err := run(stop, io.Discard, "config", "write"); err != nil {
+		fail("config write", err)
+	}
+
+	var delay time.Duration
+	for {
+		ran, err := sync(stop)
+		delay = nextDelay(delay, ran)
+		log.Printf("ERROR: %v. Retrying in %s ...", err, delay)
+
+		select {
+		case <-time.After(delay):
+		case <-stop:
+			return
+		}
+	}
 }

@@ -102,6 +102,9 @@ func (e *EndPoint) Login(auth *SunGrowAuth) error {
 		e.Auth.lastLogin = time.Now()
 
 		if e.IsTokenInvalid() {
+			// Don't cache a rejected login.
+			_ = e.ApiRoot.WebCacheRemove(*e)
+			e.Error = e.rejected()
 			break
 		}
 
@@ -116,6 +119,17 @@ func (e *EndPoint) Login(auth *SunGrowAuth) error {
 	}
 
 	return e.Error
+}
+
+// rejected describes a login that was answered, but didn't return a token.
+func (e *EndPoint) rejected() error {
+	return fmt.Errorf("login rejected by iSolarCloud (result_code %q, result_msg %q, login_state %q, msg %q, remaining attempts %q)",
+		e.Response.ResultCode,
+		e.Response.ResultMsg,
+		e.Response.ResultData.LoginState.String(),
+		e.Response.ResultData.Msg.String(),
+		e.Response.ResultData.RemainTimes.String(),
+	)
 }
 
 func (e *EndPoint) SetTokenInvalid() {
