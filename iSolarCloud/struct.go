@@ -42,6 +42,8 @@ func NewSunGro(baseUrl string, cacheDir string) *SunGrow {
 	var p SunGrow
 
 	for range Only.Once {
+		// Endpoints already start with "/v1", so drop it from the configured host.
+		baseUrl = strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(baseUrl), "/"), "/v1")
 		p.Error = p.ApiRoot.SetUrl(baseUrl)
 		if p.Error != nil {
 			break

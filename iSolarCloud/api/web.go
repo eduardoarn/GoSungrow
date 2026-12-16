@@ -128,19 +128,22 @@ func (w *Web) getApi(endpoint EndPoint) ([]byte, error) {
 			break
 		}
 
-		w.httpResponse, w.Error = http.Post(postUrl, "application/json", bytes.NewBuffer(j))
+		var req *http.Request
+		var key []byte
+		req, key, w.Error = newEncryptedRequest(postUrl, j)
 		if w.Error != nil {
 			break
 		}
+
+		w.httpResponse, w.Error = w.client.Do(req)
+		if w.Error != nil {
+			break
+		}
+		//goland:noinspection GoUnhandledErrorResult,GoDeferInLoop
+		defer w.httpResponse.Body.Close()
 
 		if w.httpResponse.StatusCode == 401 {
 			w.Error = errors.New(w.httpResponse.Status)
-			break
-		}
-
-		//goland:noinspection GoUnhandledErrorResult,GoDeferInLoop
-		defer w.httpResponse.Body.Close()
-		if w.Error != nil {
 			break
 		}
 
@@ -152,6 +155,11 @@ func (w *Web) getApi(endpoint EndPoint) ([]byte, error) {
 		w.Body, w.Error = io.ReadAll(w.httpResponse.Body)
 		if w.Error != nil {
 			break
+		}
+
+		// Some errors, (such as an invalid appkey), are returned as plain JSON.
+		if !bytes.HasPrefix(bytes.TrimSpace(w.Body), []byte("{")) {
+			w.Body, w.Error = decryptAES(w.Body, key)
 		}
 	}
 
