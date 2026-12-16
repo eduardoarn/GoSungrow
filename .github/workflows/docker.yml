@@ -28,7 +28,8 @@ jobs:
       # O login vem antes de tudo que baixa imagens: downloads anônimos do
       # Docker Hub são limitados nos runners do GitHub.
       - name: Login no Docker Hub
-        if: env.PUBLISH == 'true'
+        # PRs de forks não têm acesso aos secrets.
+        if: env.PUBLISH == 'true' || github.event.pull_request.head.repo.full_name == github.repository
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKER_LOGIN }}
