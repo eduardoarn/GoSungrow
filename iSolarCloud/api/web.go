@@ -148,7 +148,7 @@ func (w *Web) getApi(endpoint EndPoint) ([]byte, error) {
 		}
 
 		if w.httpResponse.StatusCode != 200 {
-			w.Error = errors.New(fmt.Sprintf("API httpResponse is %s", w.httpResponse.Status))
+			w.Error = errors.New(fmt.Sprintf("API httpResponse is %s (%s)", w.httpResponse.Status, w.httpResponse.Request.URL.Path))
 			break
 		}
 

@@ -205,11 +205,22 @@ func (sgd *SunGrowData) GetData() error {
 			break
 		}
 
+		var denied int
 		for _, endpoint := range sgd.endPoints {
 			sgd.Error = sgd.GetDataSingle(endpoint)
-			if sgd.Error != nil {
+			if sgd.Error == nil {
+				continue
+			}
+
+			// Sungrow denies some endpoints to the web application keys, so skip
+			// those and keep the data from the others.
+			denied++
+			if !strings.Contains(sgd.Error.Error(), "403 Forbidden") || denied == len(sgd.endPoints) {
 				break
 			}
+			_, _ = fmt.Fprintf(os.Stderr, "WARNING: skipping %s: %s\n", endpoint, sgd.Error)
+			sgd.Error = nil
+			sgd.sunGrow.Error = nil
 		}
 	}
 

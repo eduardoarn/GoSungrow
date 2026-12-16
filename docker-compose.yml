@@ -1,0 +1,11 @@
+services:
+  gosungrow:
+    image: ${DOCKER_IMAGE:?defina DOCKER_IMAGE, ex. usuario/gosungrow}:latest
+    container_name: gosungrow
+    restart: always
+    network_mode: host
+    volumes:
+      - /etc/ssl/certs:/etc/ssl/certs:ro
+      - ${DATA_DIR:?defina DATA_DIR, a pasta que contém o options.json}:/data
+    environment:
+      - TZ=America/Sao_Paulo

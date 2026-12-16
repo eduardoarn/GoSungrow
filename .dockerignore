@@ -1,0 +1,11 @@
+# Never send credentials or local data to the image build.
+.git
+.github
+.idea
+**/options.json
+**/.GoSungrow
+**/.env
+**/.ssh
+docs
+bin
+dist
