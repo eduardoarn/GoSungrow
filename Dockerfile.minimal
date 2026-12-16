@@ -8,7 +8,7 @@ RUN go mod download
 COPY . .
 ENV CGO_ENABLED=0 GOOS=linux GOARCH=amd64
 # timetzdata embeds the time zone database, so that TZ works without tzdata.
-RUN go test ./iSolarCloud/api/ ./docker/entrypoint/ \
+RUN go test ./iSolarCloud/ ./iSolarCloud/api/ ./docker/entrypoint/ \
  && go build -trimpath -tags timetzdata -ldflags="-s -w" -o /rootfs/usr/local/bin/GoSungrow . \
  && go build -trimpath -ldflags="-s -w" -o /rootfs/entrypoint ./docker/entrypoint \
  && upx --lzma /rootfs/usr/local/bin/GoSungrow /rootfs/entrypoint \

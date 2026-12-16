@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestLoadOptions(t *testing.T) {
@@ -31,5 +32,18 @@ func TestLoadOptions(t *testing.T) {
 		if got := os.Getenv(env); got != value {
 			t.Errorf("%s: got %q, want %q", env, got, value)
 		}
+	}
+}
+
+func TestNextDelay(t *testing.T) {
+	var delay time.Duration
+	for _, want := range []time.Duration{1, 2, 4, 8, 16, 32, 60, 60} {
+		delay = nextDelay(delay, 0)
+		if delay != want*time.Minute {
+			t.Fatalf("delay = %s, want %s", delay, want*time.Minute)
+		}
+	}
+	if delay = nextDelay(delay, healthyAfter); delay != firstDelay {
+		t.Fatalf("delay after a healthy run = %s, want %s", delay, firstDelay)
 	}
 }
