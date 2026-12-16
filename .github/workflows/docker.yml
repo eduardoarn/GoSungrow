@@ -1,0 +1,88 @@
+name: Docker
+
+on:
+  push:
+    branches: [master, desenvolvimento]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: write # necessário para criar a tag de versão
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      # Pull requests apenas compilam; nada é publicado.
+      PUBLISH: ${{ github.event_name != 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # precisa de todas as tags
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Versão e tags da imagem
+        id: meta
+        env:
+          DOCKER_LOGIN: ${{ secrets.DOCKER_LOGIN }}
+          DOCKER_REPO: ${{ secrets.DOCKER_REPO }}
+        run: |
+          set -euo pipefail
+          # DOCKER_REPO pode ser "usuario/imagem" ou somente o nome da imagem.
+          image="${DOCKER_REPO:-gosungrow}"
+          case "$image" in
+            */*) ;;
+            *) image="${DOCKER_LOGIN:-local}/$image" ;;
+          esac
+
+          tags="$image:sha-${GITHUB_SHA::7}"
+          version=""
+          if [ "$GITHUB_REF" = "refs/heads/master" ]; then
+            # Reaproveita a tag se o commit já tiver uma; senão incrementa o patch.
+            version=$(git tag --points-at HEAD --list 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n1)
+            if [ -z "$version" ]; then
+              last=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n1)
+              last=${last:-v3.0.7}
+              version="${last%.*}.$(( ${last##*.} + 1 ))"
+            fi
+            tags="$tags,$image:${version#v},$image:latest"
+          elif [ "$GITHUB_REF" = "refs/heads/desenvolvimento" ]; then
+            tags="$tags,$image:desenvolvimento"
+          fi
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+
+      - name: Login no Docker Hub
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_LOGIN }}
+          password: ${{ secrets.DOCKER_TOKEN }}
+
+      - name: Build e push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.minimal
+          platforms: linux/amd64
+          push: ${{ env.PUBLISH == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Criar tag de versão no git
+        if: env.PUBLISH == 'true' && steps.meta.outputs.version != ''
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          if ! git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
+            git tag "$VERSION"
+            git push origin "$VERSION"
+          fi

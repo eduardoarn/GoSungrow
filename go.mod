@@ -2,7 +2,7 @@ module github.com/MickMake/GoSungrow
 
 go 1.19
 
-replace github.com/MickMake/GoUnify => ../../GoUnify
+//replace github.com/MickMake/GoUnify => ../../GoUnify
 
 //replace github.com/MickMake/GoUnify/cmdConfig => ../../GoUnify/cmdConfig
 //replace github.com/MickMake/GoUnify/cmdLog => ../../GoUnify/cmdLog
@@ -17,7 +17,7 @@ replace github.com/MickMake/GoUnify => ../../GoUnify
 //replace github.com/MickMake/GoUnify/cmdPath => ../../GoUnify/cmdPath
 
 require (
-	github.com/MickMake/GoUnify v0.0.0-00010101000000-000000000000
+	github.com/MickMake/GoUnify v1.0.3-0.20230904042338-0db745f1bada
 	github.com/agrison/go-tablib v0.0.0-20160310143025-4930582c22ee
 	github.com/agrison/mxj v0.0.0-20160310142625-1269f8afb3b4
 	github.com/eclipse/paho.mqtt.golang v1.4.3

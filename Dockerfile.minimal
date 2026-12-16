@@ -1,0 +1,24 @@
+# syntax=docker/dockerfile:1
+# Minimal linux/amd64 image: two static binaries, CA certificates and nothing else.
+FROM golang:1.25-alpine AS build
+RUN apk add --no-cache ca-certificates upx
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+ENV CGO_ENABLED=0 GOOS=linux GOARCH=amd64
+# timetzdata embeds the time zone database, so that TZ works without tzdata.
+RUN go test ./iSolarCloud/api/ ./docker/entrypoint/ \
+ && go build -trimpath -tags timetzdata -ldflags="-s -w" -o /rootfs/usr/local/bin/GoSungrow . \
+ && go build -trimpath -ldflags="-s -w" -o /rootfs/entrypoint ./docker/entrypoint \
+ && upx --lzma /rootfs/usr/local/bin/GoSungrow /rootfs/entrypoint \
+ && mkdir -p /rootfs/data /rootfs/tmp /rootfs/etc/ssl/certs \
+ && chmod 1777 /rootfs/tmp \
+ && cp /etc/ssl/certs/ca-certificates.crt /rootfs/etc/ssl/certs/ \
+ && echo 'root:x:0:0:root:/data:/sbin/nologin' > /rootfs/etc/passwd
+
+FROM scratch
+COPY --from=build /rootfs /
+ENV HOME=/data USER=root
+VOLUME /data
+ENTRYPOINT ["/entrypoint"]
